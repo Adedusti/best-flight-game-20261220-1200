@@ -1,5 +1,1 @@
-[
-  { "name": "1-start.jpg", "query": "?shot=start&seed=1" },
-  { "name": "2-play.jpg", "query": "?shot=play&seed=1" },
-  { "name": "3-end.jpg", "query": "?shot=end&seed=1" }
-]
+{"game":"Emberwing — Wildfire Water Run","shots":[{"caption":"Briefing over the burning pine valley: difficulty and aircraft paint choices","file":"1-title.jpg","mode":"title"},{"caption":"Skimming the lake to fill the tank, fire fronts and the fire base ahead, full instrument HUD","file":"2-scoop.jpg","mode":"scoop"},{"caption":"Doors open over the fire front, water falling toward the flames with the village beyond","file":"3-drop.jpg","mode":"drop"},{"caption":"Sortie report: the village stands, grade S, score and firefighting statistics","file":"4-victory.jpg","mode":"victory"}],"viewport":{"height":800,"width":1280}}

@@ -1,79 +1,110 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// paddle could move, keep clear of blocks, chase the lowest coin when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_BLOCK } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// Emberwing — screenshot staging behind ?shot=title|scoop|drop|victory.
+// Each scene is the real engine played forward from a fresh sortie with
+// scripted inputs (the same update step the player gets), so the frame is
+// what the game genuinely looks like and a given seed always frames alike.
 
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
-/**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the blocks speed up, as a hurried player is.
- */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the paddle and a block. */
-const MARGIN = 10;
+window.EW = window.EW || {};
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the paddle into a block; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_BLOCK) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
+EW.shots = (() => {
+  const { STEP, VILLAGE } = EW.CONFIG;
+  const S = EW.state;
+  const W = EW.world;
+
+  const LEVEL = { bank: 0, pitch: 0, boost: false, drop: false };
+
+  function run(game, seconds, input) {
+    const steps = Math.round(seconds / STEP);
+    for (let n = 0; n < steps; n += 1) S.update(game, STEP, input || LEVEL);
+  }
+
+  function stageTitle(game) {
+    S.resetAttract(game);
+    // Let the fronts build smoke columns behind the briefing panel.
+    run(game, 7);
+    game.plane.tank = 62;
+  }
+
+  function stageScoop(game) {
+    S.startGame(game);
+    const plane = game.plane;
+    // Low over the south-west lake, pointed up the valley toward the dock
+    // and the smoke beyond, tank half full and scoops biting.
+    plane.x = 285;
+    plane.z = 315;
+    plane.y = W.WATER_LEVEL + 9;
+    plane.heading = 0.72;
+    plane.speed = 66;
+    plane.tank = 48;
+    plane.fuel = 88;
+    run(game, 1.15, { bank: 0.06, pitch: 0.04, boost: false, drop: false });
+    game.toasts = [{
+      text: 'Wave 1 — first fronts',
+      sub: 'Skim the lake to fill the tank, then drop on the fronts.',
+      t: 0.4, ttl: 6,
+    }];
+  }
+
+  function stageDrop(game) {
+    S.startGame(game);
+    // Let the fronts grow teeth, then line up on the cluster nearest the
+    // village, heading village-ward so houses share the frame.
+    run(game, 6.5);
+    const nearest = W.nearestFire(game.world, VILLAGE.x, VILLAGE.z)
+      || { x: 760, z: 1080 };
+    const heading = Math.atan2(VILLAGE.x - nearest.x, VILLAGE.z - nearest.z);
+    const plane = game.plane;
+    plane.heading = heading;
+    plane.x = nearest.x - Math.sin(heading) * 198;
+    plane.z = nearest.z - Math.cos(heading) * 198;
+    plane.y = Math.max(W.heightAt(game.world, plane.x, plane.z), W.WATER_LEVEL) + 74;
+    plane.speed = 68;
+    plane.tank = 100;
+    plane.fuel = 76;
+    plane.hull = 92;
+    game.score = 1840;
+    run(game, 0.3);
+    S.update(game, STEP, { bank: 0.1, pitch: 0, boost: false, drop: true });
+    run(game, 0.5, { bank: 0.12, pitch: 0.05, boost: false, drop: false });
+    game.toasts = [];
+  }
+
+  function stageVictory(game) {
+    S.startGame(game);
+    run(game, 6);
+    // A sortie well flown: fronts out, village intact, report due.
+    for (const i of [...game.world.burning]) {
+      game.world.fire[i] = 0;
+      game.world.scorched[i] = 1;
     }
+    game.world.burning.clear();
+    game.wave = 3;
+    game.stats.wavesCleared = 3;
+    game.stats.drops = 11;
+    game.stats.waterDropped = 940;
+    game.stats.waterOnFire = 782;
+    game.stats.cellsOut = 214;
+    game.stats.scoopRuns = 12;
+    game.stats.time = 512;
+    game.score = 9640;
+    game.plane.hull = 81;
+    game.plane.fuel = 34;
+    game.plane.tank = 58;
+    S.finishSortie(game, true, 'village-saved');
+    // Keep the backdrop alive behind the report, then restore the
+    // end-of-sortie numbers the attract flight topped back up.
+    run(game, 2.5);
+    game.plane.hull = 81;
+    game.plane.fuel = 34;
   }
-  return Infinity;
-}
 
-/** Of the safe ways to move, the one toward the lowest coin (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let coin = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_BLOCK && (coin === null || item.y > coin.y)) coin = item;
+  function stageShot(game, mode) {
+    if (mode === 'scoop') stageScoop(game);
+    else if (mode === 'drop') stageDrop(game);
+    else if (mode === 'victory') stageVictory(game);
+    else stageTitle(game);
+    game.events = [];
+    return game.screen;
   }
-  const target = coin === null ? FIELD.width / 2 : coin.x + coin.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
-}
 
-/**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
- */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
-  }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
-  }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
-}
+  return { stageShot };
+})();

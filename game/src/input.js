@@ -1,53 +1,82 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Emberwing — input. Keyboard and mouse are blended into one
+// {bank, pitch, boost, drop} sample per step: A/D and the arrows bank,
+// W/S climb and dive, the mouse steers toward the pointer when it has moved
+// recently, Shift boosts and Space drops. H/P/M/Enter/Escape are edge
+// actions delivered through a callback so overlays can react.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+window.EW = window.EW || {};
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
+EW.input = (() => {
+  const { clamp } = EW.random;
 
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
+  function createInput(canvas, onAction) {
+    const keys = new Set();
+    const mouse = { x: 0, y: 0, active: false, lastMove: -1e9 };
+    let dropQueued = false;
+    let now = 0;
 
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
-    event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
+    const GAME_KEYS = new Set([
+      'KeyA', 'KeyD', 'KeyW', 'KeyS',
+      'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+      'ShiftLeft', 'ShiftRight', 'Space',
+    ]);
 
-  return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
-  };
-}
+    window.addEventListener('keydown', (event) => {
+      if (GAME_KEYS.has(event.code)) event.preventDefault();
+      if (event.repeat) return;
+      keys.add(event.code);
+      if (event.code === 'Space') dropQueued = true;
+      else if (event.code === 'KeyH') onAction('help');
+      else if (event.code === 'KeyP') onAction('pause');
+      else if (event.code === 'KeyM') onAction('mute');
+      else if (event.code === 'Enter') onAction('confirm');
+      else if (event.code === 'Escape') onAction('escape');
+    });
+    window.addEventListener('keyup', (event) => keys.delete(event.code));
+    window.addEventListener('blur', () => keys.clear());
+
+    canvas.addEventListener('pointermove', (event) => {
+      mouse.x = event.clientX;
+      mouse.y = event.clientY;
+      mouse.active = true;
+      mouse.lastMove = now;
+    });
+    canvas.addEventListener('pointerdown', (event) => {
+      // Clicking the sky drops too — handy when the other hand is on Shift.
+      if (event.button === 0) dropQueued = true;
+    });
+
+    // One sample for a simulation step. Mouse steering fades out a few
+    // seconds after the pointer stops, so keyboard pilots are never fought.
+    function sample(dt, view) {
+      now += dt;
+      let bank = 0;
+      let pitch = 0;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) bank -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) bank += 1;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) pitch += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) pitch -= 1;
+
+      const mouseFresh = mouse.active && now - mouse.lastMove < 3.5;
+      if (mouseFresh && bank === 0 && pitch === 0 && view) {
+        const dx = (mouse.x - view.width / 2) / (view.width / 2);
+        const dy = (mouse.y - view.height / 2) / (view.height / 2);
+        bank = clamp(dx * 1.5, -1, 1);
+        pitch = clamp(-dy * 1.35, -1, 1);
+        if (Math.abs(bank) < 0.06) bank = 0;
+        if (Math.abs(pitch) < 0.06) pitch = 0;
+      }
+
+      const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      const drop = dropQueued;
+      dropQueued = false;
+      return { bank, pitch, boost, drop };
+    }
+
+    function clearDrop() { dropQueued = false; }
+
+    return { sample, clearDrop };
+  }
+
+  return { createInput };
+})();

@@ -3,17 +3,123 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Block Dodger</title>
-<style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  /* Read aloud, never shown: the status line screen readers announce. */
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-</style>
+<title>Emberwing — Wildfire Water Run</title>
+<link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<canvas id="game" aria-label="Block Dodger: move the paddle left and right to dodge falling blocks and catch coins"></canvas>
+<canvas id="game" aria-label="Emberwing: pilot a seaplane water bomber, skim the lake to fill the tank, and drop water on wildfire fronts to save the village"></canvas>
 <p id="status" role="status" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
+
+<!-- Briefing / title screen. The valley behind it is the live game world in
+     attract mode, so the briefing sits over the actual fire the player is
+     about to fight. -->
+<section id="briefing" class="overlay">
+  <div class="panel briefing-panel">
+    <p class="eyebrow">Pine Valley Fire Service &middot; Golden Hour Sortie</p>
+    <h1>Emberwing</h1>
+    <p class="subtitle">Wildfire Water Run</p>
+    <p class="brief">
+      Lightning has set the pine valley alight and the wind is pushing the
+      fronts toward the village. You fly the only water bomber on station:
+      <strong>skim the lake</strong> to fill your tank, <strong>line up over
+      the flames</strong> and drop. Water falls and drifts with the wind, fire
+      spreads downwind, and smoke will blind you at the worst moment. Survive
+      three waves and bring the village through the evening.
+    </p>
+    <div class="choice-row">
+      <div class="choice">
+        <span class="choice-label">Difficulty</span>
+        <div class="segmented" id="difficulty" role="group" aria-label="Difficulty">
+          <button type="button" data-diff="cadet">Cadet</button>
+          <button type="button" data-diff="pilot" class="selected">Pilot</button>
+          <button type="button" data-diff="ace">Ace</button>
+        </div>
+        <p class="choice-note" id="difficulty-note"></p>
+      </div>
+      <div class="choice">
+        <span class="choice-label">Aircraft paint</span>
+        <div class="swatches" id="paint" role="group" aria-label="Aircraft paint"></div>
+        <p class="choice-note" id="paint-note"></p>
+      </div>
+    </div>
+    <button type="button" id="start" class="primary">Take off</button>
+    <p class="controls-line">
+      Mouse or <kbd>A</kbd><kbd>D</kbd> bank &middot; <kbd>W</kbd><kbd>S</kbd> climb / dive &middot;
+      <kbd>Shift</kbd> boost &middot; <kbd>Space</kbd> drop water &middot; fly low over the lake to scoop &middot;
+      <kbd>H</kbd> help &middot; <kbd>P</kbd> pause &middot; <kbd>M</kbd> mute
+    </p>
+  </div>
+</section>
+
+<!-- Help overlay, reachable from the briefing and mid-flight. -->
+<section id="help" class="overlay hidden">
+  <div class="panel help-panel">
+    <h2>Flight manual</h2>
+    <div class="help-grid">
+      <div>
+        <h3>Flying</h3>
+        <ul>
+          <li><kbd>A</kbd>/<kbd>D</kbd> or <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> — bank and turn</li>
+          <li><kbd>W</kbd>/<kbd>S</kbd> or <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> — climb / dive</li>
+          <li>Mouse — steer toward the pointer</li>
+          <li><kbd>Shift</kbd> — boost (burns fuel fast)</li>
+          <li><kbd>Space</kbd> — open the tank doors and drop</li>
+          <li><kbd>H</kbd> help &middot; <kbd>P</kbd> pause &middot; <kbd>M</kbd> mute</li>
+        </ul>
+      </div>
+      <div>
+        <h3>The job</h3>
+        <ul>
+          <li><strong>Scoop:</strong> fly low and level over the lake; the tank fills while the scoops bite. Too fast or too steep and the hull takes a beating.</li>
+          <li><strong>Drop:</strong> water keeps your speed, falls, and drifts downwind. Lead the fire and mind the wind arrow.</li>
+          <li><strong>Fire:</strong> fronts spread downwind and uphill, faster each wave. Wet ground resists re-ignition for a while.</li>
+          <li><strong>Village:</strong> houses catch when fire reaches them. Lose too many and the valley is lost.</li>
+          <li><strong>Base dock:</strong> a low pass over the dock on the lake shore refuels and patches the hull.</li>
+          <li><strong>Smoke:</strong> flying through a smoke column cuts visibility and fouls the engine. Climb out or turn away.</li>
+        </ul>
+      </div>
+    </div>
+    <button type="button" id="help-close" class="primary">Back</button>
+  </div>
+</section>
+
+<!-- Pause. -->
+<section id="pause" class="overlay hidden">
+  <div class="panel small-panel">
+    <h2>Holding pattern</h2>
+    <p class="brief">Paused. The fire, politely, is waiting too.</p>
+    <button type="button" id="resume" class="primary">Resume</button>
+    <button type="button" id="pause-restart" class="ghost">Restart sortie</button>
+    <button type="button" id="pause-briefing" class="ghost">Back to briefing</button>
+  </div>
+</section>
+
+<!-- End-of-sortie report: victory and defeat share the panel, the copy and
+     the grade change. -->
+<section id="report" class="overlay hidden">
+  <div class="panel report-panel">
+    <p class="eyebrow" id="report-eyebrow">Sortie report</p>
+    <h2 id="report-title">The village stands</h2>
+    <p class="brief" id="report-text"></p>
+    <div class="grade-row">
+      <div class="grade" id="report-grade">S</div>
+      <dl class="report-stats" id="report-stats"></dl>
+    </div>
+    <button type="button" id="report-retry" class="primary">Fly again</button>
+    <button type="button" id="report-briefing" class="ghost">Back to briefing</button>
+  </div>
+</section>
+
+<script src="./src/config.js"></script>
+<script src="./src/random.js"></script>
+<script src="./src/world.js"></script>
+<script src="./src/plane.js"></script>
+<script src="./src/state.js"></script>
+<script src="./src/input.js"></script>
+<script src="./src/sound.js"></script>
+<script src="./src/render.js"></script>
+<script src="./src/hud.js"></script>
+<script src="./src/shots.js"></script>
+<script src="./src/main.js"></script>
 </body>
 </html>
